@@ -59,6 +59,8 @@ class AgentWebsiteDirectory
                 'setup_updated_at' => $setup?->updated_at, 'content_plan' => $plan?->toArray()],
             'search_console' => ['property_url' => $connection?->property_url, 'access_denied_at' => $connection?->access_denied_at,
                 'note' => 'Only stored evidence for this selected property is exposed. Access loss does not erase historical evidence; no live Google request is made.'],
+            'tracked_competitors' => $website->competitors()->where('excluded', false)->orderBy('domain')->pluck('domain')->all(),
+            'excluded_competitors' => $website->competitors()->where('excluded', true)->orderBy('domain')->pluck('domain')->all(),
             'evidence' => $this->evidence->catalogue($website),
             'autonomous_content' => [
                 'create_url' => route('agent.tasks.store', $website),

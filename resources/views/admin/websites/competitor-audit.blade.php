@@ -15,6 +15,9 @@
         @if (in_array($audit->status, ['pending', 'processing']))<p role="status" class="rounded-md bg-teal-50 p-3 text-teal-900 text-base sm:text-sm">Audit in progress. {{ count($audit->stages ?? []) }} of {{ count(\App\Services\CompetitorAuditService::STAGES) }} stages saved. Check progress to see new results.</p>@endif
         @foreach ($audit->errors ?? [] as $stage => $error)<p role="alert" class="rounded-md bg-amber-50 p-3 text-amber-900 text-base sm:text-sm">{{ ucfirst(str_replace('_', ' ', $stage)) }}: {{ $error }}</p>@endforeach
     </header>
+    @if ($audit->llms_comparison)
+        <x-competitor-llms-comparison :comparison="$audit->llms_comparison" />
+    @endif
     <section class="space-y-4" aria-labelledby="competitor-opportunities-heading">
         <h2 id="competitor-opportunities-heading" class="text-lg font-semibold text-slate-950">Content opportunities</h2>
         <p class="text-slate-600 text-base sm:text-sm">Observed page features inform these briefs; hypotheses about ranking success are not proven causes. Use original writing and verified facts.</p>

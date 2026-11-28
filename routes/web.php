@@ -93,6 +93,7 @@ use App\Http\Controllers\Admin\WordPressConnectionController;
 use App\Http\Controllers\Admin\WordPressPairingCodeController;
 use App\Http\Controllers\Admin\WordPressStaticReleaseController;
 use App\Http\Controllers\AgencyMarketingController;
+use App\Http\Controllers\AuditCompetitorComparisonController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
@@ -212,6 +213,8 @@ Route::post('/website-audits/{websiteAudit}/email-preferences', [FreeSiteAuditCo
 Route::post('/website-audits/{websiteAudit}/email-report', [FreeSiteAuditController::class, 'emailReport'])
     ->middleware('throttle:website-audit-email')
     ->name('marketing.website-audits.email-report');
+Route::post('/website-audits/{websiteAudit}/competitors', AuditCompetitorComparisonController::class)
+    ->middleware('throttle:6,1')->name('marketing.website-audits.competitors');
 Route::patch('/website-audits/{websiteAudit}/goal', [FreeSiteAuditController::class, 'updateGoal'])
     ->middleware(['signed', 'throttle:10,1'])
     ->name('marketing.website-audits.goal');
@@ -474,7 +477,9 @@ Route::middleware(['web', 'auth', RestrictCustomerWorkspace::class, RestrictAssi
     Route::middleware(EnsureAdmin::class)->group(function (): void {
         Route::patch('seo-wins/{seoWin}', [SeoWinController::class, 'update'])->name('seo-wins.update');
         Route::get('overview', [DashboardController::class, 'overview'])->name('overview');
-        Route::get('onboarding/audits/{websiteAudit}/full', [FreeSiteAuditController::class, 'show'])->name('onboarding.audits.show');
+        Route::get('onboarding/audits/{websiteAudit}/full', [FreeSiteAuditController::class, 'show'])->middleware('cache.headers:private;no_store')->name('onboarding.audits.show');
+        Route::post('onboarding/audits/{websiteAudit}/competitors', AuditCompetitorComparisonController::class)
+            ->middleware(['can:view-audit-edit-prompts', 'throttle:10,1'])->name('onboarding.audits.competitors');
         Route::post('onboarding/audits/{websiteAudit}/full', [FreeSiteAuditController::class, 'requestFullReport'])->middleware('throttle:10,1')->name('onboarding.audits.generate');
         Route::get('onboarding/audits/{websiteAudit}/full-status', [FreeSiteAuditController::class, 'fullReportStatus'])->middleware('throttle:30,1')->name('onboarding.audits.status');
         Route::post('onboarding/audits/{websiteAudit}/review', [WebsiteAuditReviewController::class, 'send'])->name('onboarding.audits.review');

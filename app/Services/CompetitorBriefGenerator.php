@@ -45,6 +45,9 @@ class CompetitorBriefGenerator
             'guidance' => Str::limit((string) $website->contentPlan?->guidance, 6000, ''),
             'own_pages' => $ownPages->all(), 'own_keywords' => $ownKeywords->all(),
             'own_page_evidence' => $audit->comparison_pages ?? [],
+            'competitor_declared_topics' => data_get($audit->llms_comparison, 'competitor.declared_topics', []),
+            'llms_topic_reviews' => collect($audit->llms_comparison['recommendations'] ?? [])
+                ->whereIn('source', $pages->pluck('url'))->values()->all(),
             'related_rankings' => $relatedPages->flatMap(fn ($page) => $page->audit->keywords->where('ranking_url', $page->url)
                 ->map(fn ($keyword): array => ['keyword' => $keyword->keyword, 'ranking_url' => $keyword->ranking_url, 'position' => $keyword->position, 'audit_id' => $page->competitor_audit_id]))->values()->all(),
             'queued_briefs' => ContentRequest::where('website_id', $website->id)->whereNotNull('competitor_fingerprint')->latest()->limit(30)->pluck('instructions')->all(),

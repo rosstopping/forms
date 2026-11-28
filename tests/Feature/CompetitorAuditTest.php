@@ -13,6 +13,7 @@ use App\Models\WebsiteCompetitor;
 use App\Services\CompetitorAuditService;
 use App\Services\CompetitorBriefGenerator;
 use App\Services\CompetitorDomain;
+use App\Services\CompetitorPageFetcher;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 
@@ -177,10 +178,16 @@ test('all audit stages run with faked providers and retain empty evidence honest
     Http::fake(['*' => Http::response(competitorResponse([]))]);
     CompetitorAnalyst::fake()->preventStrayPrompts();
     $audit = CompetitorAudit::factory()->create();
+    $this->mock(CompetitorPageFetcher::class)->shouldReceive('llmsFile')->twice()
+        ->andReturnUsing(fn (string $domain): array => ['url' => 'https://'.$domain.'/llms.txt', 'status' => 'missing']);
     foreach (CompetitorAuditService::STAGES as $stage) {
         (new ProcessCompetitorAuditStage($audit->fresh(), $stage))->handle(app(CompetitorAuditService::class));
     }
     expect($audit->fresh()->status)->toBe('completed')->and($audit->fresh()->stages)->toBe(CompetitorAuditService::STAGES)->and($audit->opportunities()->count())->toBe(0)->and(ExternalApiUsage::where('competitor_audit_id', $audit->id)->count())->toBe(5);
+    expect($audit->fresh()->llms_comparison['competitor']['status'])->toBe('missing');
+    $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+    $this->actingAs($admin)->get(route('admin.competitor-audits.show', [$audit->website, $audit]))
+        ->assertOk()->assertSee('No file found at this address.');
     CompetitorAnalyst::assertNeverPrompted();
 });
 

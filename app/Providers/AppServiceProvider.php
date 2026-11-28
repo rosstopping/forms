@@ -38,6 +38,9 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('ai-visibility', fn ($job) => Limit::perMinute(max(1, (int) config('ai_visibility.checks_per_minute')))->by('ai-visibility:'.$job->result->provider));
 
+        Gate::define('view-audit-edit-prompts', fn ($user): bool => $user->hasAllWebsiteAccess()
+            && (string) $user->getKey() === (string) config('marketing.audit_owner_id')
+            && strcasecmp($user->email, 'ross@digizu.co.uk') === 0);
         Gate::define('access-outreach', fn ($user): bool => $user->isAdmin());
         RateLimiter::for('website-audits', function (Request $request): array|RedirectResponse {
             $websiteUrl = Str::lower(trim((string) $request->input('website_url')));

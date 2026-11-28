@@ -42,7 +42,7 @@ class WebsiteAuditReport extends Mailable implements ShouldQueue
         return new Content(
             markdown: 'mail.website-audit-report',
             with: [
-                'reportUrl' => URL::temporarySignedRoute('marketing.website-audits.full', $this->audit->expires_at, $this->audit),
+                'reportUrl' => URL::temporarySignedRoute('marketing.website-audits.full', $this->audit->expires_at, ['websiteAudit' => $this->audit, 'compare' => 1]),
                 'preferencesUrl' => URL::signedRoute('marketing.website-audits.email-preferences', $this->audit),
                 'bookingUrl' => route('marketing.ppc.book'),
             ],

@@ -211,9 +211,9 @@ test('scheduled competitor drafts flow through the existing weekly allowance and
     expect($this->plan->generations()->count())->toBe(1);
 });
 
-test('managers can save research settings without altering automation credentials', function () {
+test('staff can save research settings without altering automation credentials', function () {
     $payload = ['enabled' => false, 'weekday' => 1, 'hour' => 8, 'timezone' => 'Europe/London', 'competitor_research_mode' => 'research', 'content_section' => 'automation'];
-    $this->actingAs($this->owner)->put(route('admin.content-plans.update', $this->website), $payload)->assertSessionDoesntHaveErrors();
+    $this->actingAs($this->admin)->put(route('admin.content-plans.update', $this->website), $payload)->assertRedirect()->assertSessionDoesntHaveErrors();
     expect($this->plan->fresh()->competitor_research_mode)->toBe('research')->and($this->plan->fresh()->created_by)->toBe($this->admin->id);
     $this->get(route('admin.websites.section', [$this->website, 'section' => 'content', 'content_section' => 'automation']))
         ->assertSuccessful()->assertSee('three tracked competitors every fourteen days')->assertSee('Prepare drafts');
@@ -307,11 +307,7 @@ test('viewers and essential accounts cannot change automatic research settings',
     $response = $this->actingAs($user)->put(route('admin.content-plans.update', $this->website), [
         'enabled' => false, 'weekday' => 1, 'hour' => 8, 'timezone' => 'Europe/London', 'competitor_research_mode' => 'research',
     ]);
-    if ($role === 'viewer') {
-        $response->assertForbidden();
-    } else {
-        $response->assertRedirect(route('admin.billing.index'));
-    }
+    $response->assertForbidden();
     expect($this->plan->fresh()->competitor_research_mode)->toBe('drafts');
 })->with(['viewer', 'essential']);
 

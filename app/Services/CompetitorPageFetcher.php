@@ -4,11 +4,14 @@ namespace App\Services;
 
 use DOMDocument;
 use DOMXPath;
+use GuzzleHttp\Handler\CurlHandler;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use RuntimeException;
 
 class CompetitorPageFetcher
@@ -19,6 +22,92 @@ class CompetitorPageFetcher
     public function fetch(string $url, string $domain, bool $includeLinks = false): array
     {
         $originalUrl = $url;
+        [$url, $response] = $this->allowedResponse($url, $domain);
+        if (! $response->successful() || ! Str::contains(strtolower($response->header('Content-Type') ?? ''), ['text/html', 'application/xhtml+xml'])) {
+            throw new RuntimeException('The page did not return HTML.');
+        }
+        $html = $this->body($response, 1048576);
+        $analysis = $this->crawler->analyseHtml($html, $url);
+        if (! $includeLinks) {
+            unset($analysis['discovered_links']);
+        }
+        $document = new DOMDocument;
+        $previous = libxml_use_internal_errors(true);
+        $document->loadHTML($html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        $xpath = new DOMXPath($document);
+        $types = [];
+        foreach ($xpath->query('//script[@type="application/ld+json"]') as $script) {
+            $data = json_decode($script->textContent, true);
+            if (is_array($data)) {
+                array_walk_recursive($data, function (mixed $value, string|int $key) use (&$types): void {
+                    if ($key === '@type' && is_string($value)) {
+                        $types[] = Str::limit($value, 100, '');
+                    }
+                });
+            }
+        }
+        foreach ($xpath->query('//script|//style|//nav|//footer|//header|//noscript') as $node) {
+            $node->parentNode?->removeChild($node);
+        }
+        $headings = [];
+        foreach ($xpath->query('//h1|//h2|//h3') as $heading) {
+            $headings[] = ['level' => $heading->nodeName, 'text' => Str::limit(trim($heading->textContent), 250, '')];
+        }
+        $main = $xpath->query('//main|//article')->item(0) ?? $xpath->query('//body')->item(0);
+        $content = preg_replace('/\s+/u', ' ', $main?->textContent ?? '') ?? '';
+
+        $passages = [];
+        if ($main && $includeLinks) {
+            $heading = null;
+            $length = 0;
+            foreach ($xpath->query('.//h1|.//h2|.//h3|.//p|.//li[not(.//p or .//li)]|.//dd[not(.//p)]', $main) as $element) {
+                $text = Str::squish($element->textContent);
+                if (in_array($element->nodeName, ['h1', 'h2', 'h3'], true)) {
+                    $heading = Str::limit($text, 250, '');
+                } elseif (mb_strlen($text) >= 12) {
+                    $passages[] = ['heading' => $heading, 'text' => Str::limit($text, 700, '')];
+                    $length += mb_strlen($text);
+                    if (count($passages) >= 90 || $length >= 16000) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return [...$analysis, 'passages' => $passages, 'requested_url' => $originalUrl, 'final_url' => $url, 'headings' => array_slice($headings, 0, 40), 'main_content' => Str::limit(trim($content), 12000, ''), 'structured_data_types' => array_values(array_unique($types))];
+    }
+
+    /** @return array{url: string, status: string, text?: string} */
+    public function llmsFile(string $domain): array
+    {
+        $url = 'https://'.$domain.'/llms.txt';
+        try {
+            [$url, $response] = $this->allowedResponse($url, $domain, microtime(true) + 12);
+            if (in_array($response->status(), [404, 410], true)) {
+                return ['url' => $url, 'status' => 'missing'];
+            }
+            if (! $response->successful()) {
+                return ['url' => $url, 'status' => 'unavailable'];
+            }
+            $type = strtolower(trim(explode(';', $response->header('Content-Type') ?? '')[0]));
+            $text = $this->body($response, 262144);
+            if (! in_array($type, ['', 'text/plain', 'text/markdown', 'text/x-markdown', 'application/octet-stream'], true)
+                || ! mb_check_encoding($text, 'UTF-8') || str_contains($text, "\0")
+                || preg_match('/<(?:!doctype\s+html|html|body|head)\b/i', $text)) {
+                return ['url' => $url, 'status' => 'invalid'];
+            }
+
+            return ['url' => $url, 'status' => 'found', 'text' => $text];
+        } catch (RuntimeException|InvalidArgumentException|ConnectionException) {
+            return ['url' => $url, 'status' => 'unavailable'];
+        }
+    }
+
+    /** @return array{string, Response} */
+    private function allowedResponse(string $url, string $domain, ?float $deadline = null): array
+    {
         $seen = [];
         for ($redirect = 0; $redirect <= 5; $redirect++) {
             $host = $this->validateUrl($url, $domain);
@@ -27,11 +116,16 @@ class CompetitorPageFetcher
             }
             $seen[$url] = true;
             $origin = parse_url($url, PHP_URL_SCHEME).'://'.$host;
-            $robots = $this->request($origin.'/robots.txt', $domain);
+            $robotsUrl = $origin.'/robots.txt';
+            $robots = $this->request($robotsUrl, $domain, $deadline);
+            for ($hop = 0; $hop < 2 && $robots->redirect() && $robots->header('Location'); $hop++) {
+                $robotsUrl = (string) UriResolver::resolve(new Uri($robotsUrl), new Uri($robots->header('Location')));
+                $robots = $this->request($robotsUrl, $domain, $deadline);
+            }
             if ($robots->status() !== 404 && (! $robots->successful() || ! $this->robotsAllow($this->body($robots, 128000), $url))) {
                 throw new RuntimeException('Crawling is restricted or robots.txt is unavailable.');
             }
-            $response = $this->request($url, $domain);
+            $response = $this->request($url, $domain, $deadline);
             if (in_array($response->status(), [301, 302, 303, 307, 308], true)) {
                 $location = $response->header('Location');
                 if (! $location) {
@@ -41,50 +135,17 @@ class CompetitorPageFetcher
 
                 continue;
             }
-            if (! $response->successful() || ! Str::contains(strtolower($response->header('Content-Type') ?? ''), ['text/html', 'application/xhtml+xml'])) {
-                throw new RuntimeException('The page did not return HTML.');
-            }
-            $html = $this->body($response, 1048576);
-            $analysis = $this->crawler->analyseHtml($html, $url);
-            if (! $includeLinks) {
-                unset($analysis['discovered_links']);
-            }
-            $document = new DOMDocument;
-            $previous = libxml_use_internal_errors(true);
-            $document->loadHTML($html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
-            libxml_clear_errors();
-            libxml_use_internal_errors($previous);
-            $xpath = new DOMXPath($document);
-            $types = [];
-            foreach ($xpath->query('//script[@type="application/ld+json"]') as $script) {
-                $data = json_decode($script->textContent, true);
-                if (is_array($data)) {
-                    array_walk_recursive($data, function (mixed $value, string|int $key) use (&$types): void {
-                        if ($key === '@type' && is_string($value)) {
-                            $types[] = Str::limit($value, 100, '');
-                        }
-                    });
-                }
-            }
-            foreach ($xpath->query('//script|//style|//nav|//footer|//header|//noscript') as $node) {
-                $node->parentNode?->removeChild($node);
-            }
-            $headings = [];
-            foreach ($xpath->query('//h1|//h2|//h3') as $heading) {
-                $headings[] = ['level' => $heading->nodeName, 'text' => Str::limit(trim($heading->textContent), 250, '')];
-            }
-            $main = $xpath->query('//main|//article')->item(0) ?? $xpath->query('//body')->item(0);
-            $content = preg_replace('/\s+/u', ' ', $main?->textContent ?? '') ?? '';
 
-            return [...$analysis, 'requested_url' => $originalUrl, 'final_url' => $url, 'headings' => array_slice($headings, 0, 40), 'main_content' => Str::limit(trim($content), 12000, ''), 'structured_data_types' => array_values(array_unique($types))];
+            return [$url, $response];
         }
         throw new RuntimeException('Too many redirects.');
     }
 
     /** @return array<int, string> */
-    public function sitemapLinks(string $websiteUrl, string $domain): array
+    public function sitemapLinks(string $websiteUrl, string $domain, int $limit = 60): array
     {
         $origin = parse_url($websiteUrl, PHP_URL_SCHEME).'://'.parse_url($websiteUrl, PHP_URL_HOST);
+        $limit = min(250, max(1, $limit));
         $pending = [$origin.'/sitemap.xml'];
         $links = [];
         for ($reads = 0; $pending !== [] && $reads < 3; $reads++) {
@@ -115,7 +176,7 @@ class CompetitorPageFetcher
                 }
                 if ($document->documentElement?->localName === 'sitemapindex') {
                     $pending = array_slice(array_values(array_unique([...$pending, $link])), 0, 2);
-                } elseif (count($links) < 60) {
+                } elseif (count($links) < $limit) {
                     $links[] = $link;
                 }
             }
@@ -128,7 +189,7 @@ class CompetitorPageFetcher
     {
         $parts = parse_url($url);
         $host = strtolower($parts['host'] ?? '');
-        if (! is_array($parts) || ! in_array($parts['scheme'] ?? '', ['http', 'https'], true) || isset($parts['user']) || isset($parts['pass']) || isset($parts['port']) || ! in_array($host, [$domain, 'www.'.$domain], true)) {
+        if (preg_match('/[\\\\\x00-\x20\x7f]/', $url) || ! is_array($parts) || ! in_array($parts['scheme'] ?? '', ['http', 'https'], true) || isset($parts['user']) || isset($parts['pass']) || isset($parts['port']) || ! in_array($host, [$domain, 'www.'.$domain], true)) {
             throw new RuntimeException('The URL is outside the competitor domain.');
         }
 
@@ -144,7 +205,7 @@ class CompetitorPageFetcher
             throw new RuntimeException('Domain does not resolve.');
         }
         foreach ($addresses as $address) {
-            if (! filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            if (! app(PhpSecurityChecker::class)->isPublicAddress($address)) {
                 throw new RuntimeException('Private or reserved addresses are prohibited.');
             }
         }
@@ -152,15 +213,30 @@ class CompetitorPageFetcher
         return $addresses;
     }
 
-    private function request(string $url, string $domain): Response
+    private function request(string $url, string $domain, ?float $deadline = null): Response
     {
         $host = $this->validateUrl($url, $domain);
         $addresses = $this->addresses($host);
         $address = str_contains($addresses[0], ':') ? '['.$addresses[0].']' : $addresses[0];
         $port = parse_url($url, PHP_URL_SCHEME) === 'https' ? 443 : 80;
 
-        return Http::withUserAgent('SitewellCompetitorBot')->accept('text/html,text/plain')->connectTimeout(3)->timeout(8)
-            ->withOptions(['allow_redirects' => false, 'stream' => true, 'proxy' => '', 'curl' => [CURLOPT_RESOLVE => [$host.':'.$port.':'.$address]]])->get($url);
+        $timeout = $deadline === null ? 8 : min(8, $deadline - microtime(true));
+        if ($timeout <= 0.01) {
+            throw new RuntimeException('Directory check timed out.');
+        }
+
+        return Http::withUserAgent('SitewellCompetitorBot')->accept('text/html,text/plain')->connectTimeout(min(3, $timeout))->timeout($timeout)
+            ->setHandler(new CurlHandler)
+            ->withHeaders(['Accept-Encoding' => 'identity'])
+            ->withOptions([
+                'allow_redirects' => false, 'proxy' => '', 'decode_content' => false,
+                'curl' => [CURLOPT_RESOLVE => [$host.':'.$port.':'.$address]],
+                'progress' => static function (int $total, int $received): void {
+                    if (max($total, $received) > 1048576) {
+                        throw new RuntimeException('Response is too large.');
+                    }
+                },
+            ])->get($url);
     }
 
     private function body(Response $response, int $limit): string
