@@ -18,6 +18,21 @@
 @foreach($report->snapshot['sections'] ?? [] as $section)
     <details class="mt-4 border-t border-slate-200 pt-3"><summary class="cursor-pointer font-semibold">{{ $section['title'] }}</summary><p class="mt-2 leading-7">{{ $section['summary'] }}</p></details>
 @endforeach
+@if($competitors = data_get($report->snapshot, 'competitor_research.audits'))
+    <details class="mt-4 border-t border-slate-200 pt-3">
+        <summary class="cursor-pointer font-semibold">Competitor evidence</summary>
+        <ul class="mt-2 space-y-3">@foreach($competitors as $competitor)
+            <li><a class="underline" href="{{ $competitor['url'] }}">{{ $competitor['domain'] }}</a> · {{ $competitor['checked_at'] }}
+                @if($competitor['declared_topics'])
+                    <p>Topics named in their llms.txt: {{ implode(', ', $competitor['declared_topics']) }}.</p>
+                @endif
+            </li>
+        @endforeach</ul>
+        @foreach(data_get($report->snapshot, 'competitor_research.opportunities', []) as $idea)
+            <p class="mt-3 font-medium">{{ $idea['title'] }}</p><p>{{ $idea['reason'] }}</p>
+        @endforeach
+    </details>
+@endif
 @if($report->recommended_priority)<h3 class="mt-5 font-semibold">{{ $report->recommended_priority['title'] }}</h3><p>{{ $report->recommended_priority['reason'] ?? '' }}</p>@endif
 </section>
 <section><h2 class="text-lg font-semibold">Report history</h2><ul class="my-3 space-y-2">@foreach($history as $week)<li><a class="text-teal-800 underline" href="{{ route('admin.reporting.weekly', [$website, 'weekly_report' => $week->id]) }}">{{ $week->period_start->format('j M') }} to {{ $week->period_end->format('j M Y') }}</a></li>@endforeach</ul>{{ $history->links() }}</section>

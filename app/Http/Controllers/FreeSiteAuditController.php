@@ -9,6 +9,7 @@ use App\Jobs\GenerateWebsiteAudit;
 use App\Jobs\GenerateWebsiteAuditFullReport;
 use App\Mail\WebsiteAuditLeadReceived;
 use App\Mail\WebsiteAuditReport;
+use App\Models\AuditCompetitorComparison;
 use App\Models\MarketingConversion;
 use App\Models\WebsiteAudit;
 use App\Services\MarketingAuditResearch;
@@ -70,6 +71,10 @@ class FreeSiteAuditController extends Controller
         $publicReport = $request->routeIs('marketing.website-audits.show');
         $unlocked = $request->session()->get('marketing.website_audit_review_ids.'.$websiteAudit->public_id) === true;
         $showDetails = $request->routeIs('marketing.website-audits.full', 'admin.onboarding.audits.show') || $unlocked;
+        $emailComparison = $request->routeIs('marketing.website-audits.full') && $request->boolean('compare') && $request->hasValidSignature();
+        if ($emailComparison && $websiteAudit->report_requested_at && ! $websiteAudit->hasExpired()) {
+            $request->session()->put('marketing.website_audit_comparison_ids.'.$websiteAudit->public_id, true);
+        }
         $customerReport = $publicReport || ($request->routeIs('marketing.website-audits.full') && $websiteAudit->report_requested_at !== null);
         if ($request->routeIs('admin.onboarding.audits.show')) {
             abort_unless($request->user()?->isAdmin(), 403);
@@ -91,16 +96,23 @@ class FreeSiteAuditController extends Controller
         }
 
         $seo = data_get($websiteAudit->insights, 'seo');
+        $privateEdits = $request->routeIs('admin.onboarding.audits.show') && $request->user()?->can('view-audit-edit-prompts');
 
         return view('marketing.website-audit', [
             'audit' => $websiteAudit,
             'showDetails' => $showDetails,
+            'privateEdits' => $privateEdits,
+            'competitorComparisons' => $showDetails && ($privateEdits || $websiteAudit->report_requested_at)
+                ? AuditCompetitorComparison::where('website_audit_id', $websiteAudit->id)->orderBy('id')->get()->map(fn (AuditCompetitorComparison $item): object => $item->reportRow($privateEdits)) : collect(),
+            'canCompareCompetitor' => ($privateEdits || ($customerReport && ($unlocked || $emailComparison) && $websiteAudit->report_requested_at)) && ! $websiteAudit->hasExpired(),
             'goalUrl' => $publicReport && $websiteAudit->report_requested_at !== null && $request->session()->get('marketing.website_audit_review_ids.'.$websiteAudit->public_id) === true
                 ? URL::temporarySignedRoute('marketing.website-audits.goal', $websiteAudit->expires_at, $websiteAudit)
                 : null,
             'engagementUrl' => $customerReport && ! $websiteAudit->hasExpired() && ! $request->user()?->isAdmin() && $websiteAudit->isReadyToDisplay() ? URL::temporarySignedRoute('marketing.website-audits.engagement', $websiteAudit->expires_at, $websiteAudit) : null,
             'marketingEvents' => $publicReport ? $events : [],
-            'researchStatusUrl' => $showDetails ? URL::temporarySignedRoute('marketing.website-audits.status', now()->addMinutes(30), $websiteAudit) : null,
+            'researchStatusUrl' => $request->routeIs('admin.onboarding.audits.show')
+                ? route('admin.onboarding.audits.status', $websiteAudit)
+                : ($showDetails ? URL::temporarySignedRoute('marketing.website-audits.status', now()->addMinutes(30), $websiteAudit) : null),
             'projection' => data_get($websiteAudit->insights, 'opportunity.projection')
                 ?? (is_array($seo) ? $research->projection($seo) : null),
             'rankings' => is_array($seo) ? $research->rankingHighlights($seo) : ['page_one' => [], 'striking_distance' => [], 'other' => []],
@@ -157,6 +169,8 @@ class FreeSiteAuditController extends Controller
 
         return response()->json([
             'full_report_status' => data_get($websiteAudit->insights, 'full_report.status', 'completed'),
+            'comparison_states' => AuditCompetitorComparison::where('website_audit_id', $websiteAudit->id)->orderBy('id')->pluck('status')->all(),
+            'service_pages_status' => data_get($websiteAudit->insights, 'service_pages.status'),
             'ai_visibility_status' => data_get($websiteAudit->insights, 'ai_visibility.status'),
         ]);
     }
@@ -257,6 +271,9 @@ class FreeSiteAuditController extends Controller
             'status' => $websiteAudit->status,
             'completed' => $websiteAudit->isReadyToDisplay(),
             'failed' => $websiteAudit->status === WebsiteAudit::STATUS_FAILED,
+            ...($unlocked && $websiteAudit->report_requested_at ? [
+                'comparison_states' => AuditCompetitorComparison::where('website_audit_id', $websiteAudit->id)->orderBy('id')->pluck('status')->all(),
+            ] : []),
             'service_pages_status' => $unlocked ? data_get($websiteAudit->insights, 'service_pages.status') : null,
             'ai_visibility_status' => $unlocked ? data_get($websiteAudit->insights, 'ai_visibility.status') : null,
             'full_report_status' => $unlocked ? data_get($websiteAudit->insights, 'full_report.status', 'completed') : null,

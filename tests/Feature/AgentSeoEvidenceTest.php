@@ -220,3 +220,16 @@ test('monthly samples mark the current partial month and retain site versus quer
     $this->getJson(route('agent.websites.evidence', [$this->website, 'search-console']))->assertSuccessful()
         ->assertJsonPath('data.0.record.dimension', 'site')->assertJsonPath('data.0.record.includes_current_partial_month', true);
 });
+
+test('the weekly review can read tracked domains and saved directory evidence by website', function (): void {
+    $rival = $this->website->competitors()->create(['domain' => 'rival.example']);
+    $this->website->competitors()->create(['domain' => 'excluded.example', 'excluded' => true]);
+    $this->getJson(route('agent.websites.show', $this->website))->assertOk()
+        ->assertJsonPath('tracked_competitors', ['rival.example'])->assertJsonPath('excluded_competitors', ['excluded.example']);
+    CompetitorAudit::factory()->for($rival, 'competitor')->create(['website_id' => $this->website->id,
+        'llms_comparison' => ['competitor' => ['declared_topics' => ['Local studio hire']]]]);
+    $this->getJson(route('agent.websites.evidence', [$this->website, 'competitor-audits']))->assertOk()
+        ->assertJsonPath('data.0.record.llms_comparison.competitor.declared_topics.0', 'Local studio hire')
+        ->assertJsonPath('data.0.record.competitor.excluded', false);
+    Http::assertNothingSent();
+});

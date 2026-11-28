@@ -8,6 +8,7 @@ use App\Models\ContentGeneration;
 use App\Models\ContentRequest;
 use App\Models\Website;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -30,26 +31,28 @@ class CompetitorContentContext
     }
 
     /** @return Collection<int, CompetitorOpportunity> */
-    public function opportunities(Website $website): Collection
+    public function opportunities(Website $website, ?Carbon $asOf = null): Collection
     {
         $queued = ContentRequest::where('website_id', $website->id)->whereNotNull('competitor_fingerprint')->select('competitor_fingerprint');
 
         return CompetitorOpportunity::where('website_id', $website->id)->where('status', 'open')
             ->whereNotIn('fingerprint', $queued)->where('brief->relevance', 3)
-            ->whereIn('competitor_audit_id', $this->eligibleAudits($website)->select('id'))
+            ->whereNull('content_request_id')
+            ->whereIn('competitor_audit_id', $this->eligibleAudits($website, $asOf)->select('id'))
             ->orderByDesc('priority_score')->latest('id')->limit(50)->get()->unique('fingerprint');
     }
 
     /** @return Builder<CompetitorAudit> */
-    public function eligibleAudits(Website $website): Builder
+    public function eligibleAudits(Website $website, ?Carbon $asOf = null): Builder
     {
+        $asOf ??= now();
         $domain = $website->primaryDomain()?->domain;
 
         return CompetitorAudit::query()->where('website_id', $website->id)
             ->where('domain', $domain ? app(CompetitorDomain::class)->normalize($domain) : '')
             ->where('provider', 'dataforseo')->where('location_code', config('services.dataforseo.location_code'))
             ->where('language_code', config('services.dataforseo.language_code'))
-            ->whereIn('status', ['completed', 'completed_with_errors'])->where('completed_at', '>=', now()->subDays(30))
+            ->whereIn('status', ['completed', 'completed_with_errors'])->whereBetween('completed_at', [$asOf->copy()->subDays(30), $asOf])
             ->whereHas('competitor', fn ($query) => $query->where('excluded', false));
     }
 

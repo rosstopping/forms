@@ -99,10 +99,11 @@
                 @endif
             </section>
         @endif
-        @if ($isFinalisingReport || ($showDetails && in_array(data_get($audit->insights, 'service_pages.status'), ['queued', 'running'], true)))
+        @if ($competitorComparisons->whereIn('status', ['queued', 'running'])->isNotEmpty() || $isFinalisingReport || ($showDetails && in_array(data_get($audit->insights, 'service_pages.status'), ['queued', 'running'], true)))
             <script>
                 (() => {
                     const statusUrl = @js($researchStatusUrl);
+                    const comparisonStates = @js($competitorComparisons->pluck('status')->values());
                     const initialStatus = @js($fullReportStatus);
                     const initialAiStatus = @js(data_get($aiVisibility, 'status'));
                     const initialServiceStatus = @js(data_get($audit->insights, 'service_pages.status'));
@@ -113,7 +114,7 @@
                             const response = await fetch(statusUrl, { headers: { Accept: 'application/json' } });
                             if (! response.ok) return;
                             const result = await response.json();
-                            if (result.full_report_status !== initialStatus || result.ai_visibility_status !== initialAiStatus || result.service_pages_status !== initialServiceStatus) {
+                            if (JSON.stringify(result.comparison_states ?? []) !== JSON.stringify(comparisonStates) || result.full_report_status !== initialStatus || result.ai_visibility_status !== initialAiStatus || result.service_pages_status !== initialServiceStatus) {
                                 window.clearInterval(timer);
                                 window.location.reload();
                             }
@@ -292,6 +293,10 @@
                                     <p class="text-base text-ink/55 sm:text-sm">A small sample of estimated Google positions, checked {{ \Illuminate\Support\Carbon::parse($competitors['retrieved_at'])->format('j M Y') }}.</p>
                                 @endif
                             </section>
+                        @endif
+
+                        @if ($canCompareCompetitor || $competitorComparisons->isNotEmpty())
+                            @include('marketing.audit-competitor-comparison')
                         @endif
 
                         @if ($fullReportStatus === 'completed')

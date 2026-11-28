@@ -4,6 +4,8 @@ use App\Ai\Agents\WeeklyOverviewWriter;
 use App\Jobs\SendWeeklyRankingReport;
 use App\Mail\WeeklyRankingReport;
 use App\Models\BusinessProfileConnection;
+use App\Models\CompetitorAudit;
+use App\Models\CompetitorOpportunity;
 use App\Models\ContentGeneration;
 use App\Models\ContentPlan;
 use App\Models\Optimisation;
@@ -300,4 +302,23 @@ test('an unfinished saved snapshot resumes without fetching or recalculating its
     $this->mock(WeeklyReportBuilder::class, fn ($mock) => $mock->shouldNotReceive('build'));
     $finished = app(WeeklyReportGenerator::class)->generate($website, today());
     expect($finished->id)->toBe($report->id)->and($finished->snapshot)->toBe($report->snapshot)->and($finished->generated_at)->not->toBeNull();
+});
+
+test('weekly suggestions use relevant recent competitor briefs and retain the directory source separately', function (): void {
+    $website = Website::factory()->create();
+    $website->domains()->create(['domain' => 'studio.example', 'is_primary' => true]);
+    $competitor = $website->competitors()->create(['domain' => 'rival.example']);
+    $attrs = ['domain' => 'studio.example', 'website_id' => $website->id, 'status' => 'completed',
+        'completed_at' => now()->subDays(4), 'llms_comparison' => ['competitor' => ['status' => 'found', 'declared_topics' => ['Studio hire']]]];
+    $audit = CompetitorAudit::factory()->for($competitor, 'competitor')->create($attrs);
+    $idea = CompetitorOpportunity::factory()->for($audit, 'audit')->create();
+    foreach ([['completed_at' => now()], ['completed_at' => now()->subDays(40)], ['domain' => 'old.example'], ['status' => 'failed']] as $different) {
+        $other = CompetitorAudit::factory()->for($competitor, 'competitor')->create([...$attrs, ...$different]);
+        CompetitorOpportunity::factory()->for($other, 'audit')->create();
+    }
+    $report = app(WeeklyReportGenerator::class)->generate($website, today());
+    expect($report->recommended_priority)->toMatchArray(['source' => 'competitor_research', 'subject_id' => $idea->id])
+        ->and($report->snapshot['competitor_research']['audits'])->toHaveCount(1)
+        ->and($report->snapshot['competitor_research']['audits'][0]['declared_topics'])->toBe(['Studio hire']);
+    Http::assertNothingSent();
 });

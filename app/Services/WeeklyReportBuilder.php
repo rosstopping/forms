@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\BusinessProfilePost;
 use App\Models\BusinessProfileRecommendation;
 use App\Models\BusinessProfileReview;
+use App\Models\CompetitorOpportunity;
 use App\Models\ContentGeneration;
 use App\Models\Optimisation;
 use App\Models\RemediationRun;
@@ -29,8 +30,9 @@ class WeeklyReportBuilder
         $audit = $this->siteAudit($website, $start, $end);
         $ai = $this->aiVisibility->forPeriod($website, $start, $end);
         $hasAi = $ai['completed_checks'] > 0 || $ai['previous_completed_checks'] > 0;
+        $competitors = $this->competitorResearch($website, $end);
         $work = $this->completedWork($website, $start, $end);
-        $opportunities = collect([...($audit['opportunities'] ?? []), ...($rankings['opportunities'] ?? []), ...($search['opportunities'] ?? []), ...($hasAi ? $ai['opportunities'] : [])])->sortByDesc('score')->take(5)->values()->all();
+        $opportunities = collect([...($audit['opportunities'] ?? []), ...($rankings['opportunities'] ?? []), ...($search['opportunities'] ?? []), ...$competitors['opportunities'], ...($hasAi ? $ai['opportunities'] : [])])->sortByDesc('score')->take(5)->values()->all();
         $sections = [];
         foreach (['search_console' => ['Search visibility', $search, 'search'], 'rankings' => ['Keyword movements', $rankings, 'seo'], 'google_business' => ['Google Business', $business, 'business-profile'], 'site_audit' => ['Website health', $audit, 'health']] as $key => [$title, $source, $section]) {
             $sections[$key] = ['title' => $title, 'summary' => $source['summary'], 'url' => route('admin.websites.section', [$website, $section])];
@@ -42,6 +44,7 @@ class WeeklyReportBuilder
 
         return [
             ...($hasAi ? ['ai_visibility' => $ai] : []),
+            'competitor_research' => $competitors,
             'schema_version' => 1,
             'reporting_period' => ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'comparison_start' => $start->copy()->subWeek()->toDateString(), 'comparison_end' => $end->copy()->subWeek()->toDateString(), 'timezone' => config('app.timezone')],
             'search_console' => $search, 'google_business' => $business, 'rankings' => $rankings, 'site_audit' => $audit,
@@ -53,6 +56,32 @@ class WeeklyReportBuilder
                 $business['metrics']['impressions'] ?? $this->metric('Google Business impressions', null, null), $audit['health_metric'] ?? $this->metric('Site checks passing (%)', null, null),
             ])),
         ];
+    }
+
+    /** @return array{audits: array, opportunities: array} */
+    private function competitorResearch(Website $website, Carbon $end): array
+    {
+        $context = app(CompetitorContentContext::class);
+        $audits = $context->eligibleAudits($website, $end)->latest('completed_at')->latest('id')
+            ->get(['id', 'competitor_domain', 'completed_at', 'llms_comparison'])->unique('competitor_domain');
+        $sources = $audits->map(fn ($audit): array => [
+            'audit_id' => $audit->id, 'domain' => $audit->competitor_domain,
+            'checked_at' => $audit->completed_at->toDateString(),
+            'url' => route('admin.competitor-audits.show', [$website, $audit]),
+            'directory_status' => data_get($audit->llms_comparison, 'competitor.status'),
+            'declared_topics' => data_get($audit->llms_comparison, 'competitor.declared_topics', []),
+        ])->values()->all();
+        $opportunities = $context->opportunities($website, $end)
+            ->whereIn('competitor_audit_id', $audits->modelKeys())->take(3)
+            ->map(fn (CompetitorOpportunity $item): array => [
+                'source' => 'competitor_research', 'type' => 'content_review', 'score' => 55,
+                'subject_id' => $item->id, 'title' => $item->title,
+                'reason' => $item->brief['improvements'][0] ?? $item->brief['relevance_reason'] ?? 'Review the page against the saved competitor evidence.',
+                'evidence' => ['audit_id' => $item->competitor_audit_id, 'opportunity_id' => $item->id,
+                    'target_url' => $item->brief['existing_page_url'] ?? null, 'source_urls' => $item->brief['source_urls'] ?? []],
+            ])->values()->all();
+
+        return ['audits' => $sources, 'opportunities' => $opportunities];
     }
 
     /** @return array{label: string, current: ?float, previous: ?float, change: ?float, percent: ?float, direction: string} */

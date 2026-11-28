@@ -18,7 +18,7 @@ use RuntimeException;
 
 class CompetitorAuditService
 {
-    public const STAGES = ['ranked_top', 'ranked_deep', 'shared_keywords', 'missing_keywords', 'leading_pages', 'pages', 'comparison_pages', 'briefs'];
+    public const STAGES = ['ranked_top', 'ranked_deep', 'shared_keywords', 'missing_keywords', 'leading_pages', 'pages', 'comparison_pages', 'llms_directory', 'briefs'];
 
     /** @param array<string, int>|null $limits */
     public function request(WebsiteCompetitor $competitor, ?array $limits = null, string $trigger = 'manual'): CompetitorAudit
@@ -155,6 +155,10 @@ class CompetitorAuditService
             }
         } elseif ($stage === 'comparison_pages') {
             $this->compareOwnPages($audit);
+        } elseif ($stage === 'llms_directory') {
+            $rankings = $audit->keywords()->whereNotNull('ranking_url')->orderByDesc('search_volume')
+                ->get(['keyword', 'ranking_url', 'our_ranking_url'])->unique('ranking_url')->keyBy('ranking_url')->toArray();
+            $audit->update(['llms_comparison' => app(CompetitorLlmsDirectory::class)->compare($audit->competitor_domain, $audit->domain, $rankings)]);
         } elseif ($stage === 'briefs') {
             app(CompetitorBriefGenerator::class)->generate($audit);
         } else {
