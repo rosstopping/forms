@@ -4,7 +4,6 @@ namespace App\Jobs;
 
 use App\Models\ContentGeneration;
 use App\Models\ContentPlan;
-use App\Services\AmpContentRunner;
 use App\Services\BacklinkContentContext;
 use App\Services\CompetitorContentContext;
 use App\Services\ContentBudget;
@@ -88,12 +87,12 @@ class StartContentGeneration implements ShouldBeEncrypted, ShouldBeUnique, Shoul
         $connection = $this->generation->plan->website->searchConsoleConnection;
         $authorization = $this->generation->requester?->githubAuthorization;
 
-        if ($this->generation->usesAmp() && ! AmpContentRunner::available()) {
-            $this->skipGeneration('Amp is selected for this website but Amp content execution is not enabled on this server. Copilot is not used as a fallback.');
+        if ($this->generation->usesAmp()) {
+            $this->skipGeneration('The Amp content engine has been retired.');
 
             return;
         }
-        if (! $authorization && ! $this->generation->usesAmp()) {
+        if (! $authorization) {
             $this->failGeneration('GitHub automation must remain authorized.');
 
             return;
@@ -200,23 +199,13 @@ class StartContentGeneration implements ShouldBeEncrypted, ShouldBeUnique, Shoul
         }
         app(SeoImpactTracker::class)->forGeneration($this->generation);
         $prompt = $prompts->generate($this->generation);
-        if ($this->generation->usesAmp()) {
-            $amp = app(AmpContentRunner::class);
-            $this->generation->update([
-                'prompt' => $amp->prompt($this->generation, $prompt),
-                'head_branch' => $amp->branch($this->generation),
-                'started_at' => now(),
-                'error' => null,
-            ]);
-        } else {
-            $this->generation->update(['status' => ContentGeneration::STATUS_RUNNING, 'prompt' => $prompt, 'started_at' => now(), 'error' => null]);
-            $task = $copilot->startTask($authorization, $this->generation->repository, $prompt);
-            $this->generation->update([
-                'copilot_task_id' => $task['id'],
-                'copilot_task_url' => $task['html_url'] ?? null,
-                'copilot_task_state' => $task['state'] ?? 'queued',
-            ]);
-        }
+        $this->generation->update(['status' => ContentGeneration::STATUS_RUNNING, 'prompt' => $prompt, 'started_at' => now(), 'error' => null]);
+        $task = $copilot->startTask($authorization, $this->generation->repository, $prompt);
+        $this->generation->update([
+            'copilot_task_id' => $task['id'],
+            'copilot_task_url' => $task['html_url'] ?? null,
+            'copilot_task_state' => $task['state'] ?? 'queued',
+        ]);
         if ($target = $this->generation->targetKeyword) {
             $selectedAt = now()->toDateTimeString();
             $this->generation->update(['completion_evidence' => [
@@ -232,11 +221,7 @@ class StartContentGeneration implements ShouldBeEncrypted, ShouldBeUnique, Shoul
                 'content_generation_id' => $this->generation->id,
                 'picked_up_at' => now(),
             ]);
-        if ($this->generation->usesAmp()) {
-            RunAmpContentGeneration::dispatch($this->generation);
-        } else {
-            SyncContentGeneration::dispatch($this->generation)->delay(now()->addMinute());
-        }
+        SyncContentGeneration::dispatch($this->generation)->delay(now()->addMinute());
     }
 
     protected function skipGeneration(string $reason): void

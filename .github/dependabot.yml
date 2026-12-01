@@ -10,7 +10,6 @@ updates:
 - package-ecosystem: npm
   directories:
   - /
-  - /resources/amp-worker
   - /resources/copilot-worker
   schedule:
     interval: weekly
