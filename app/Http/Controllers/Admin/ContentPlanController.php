@@ -4,13 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\UpdateContentPlanRequest;
-use App\Jobs\RunAmpContentGeneration;
 use App\Jobs\StartContentGeneration;
 use App\Jobs\SyncContentGeneration;
 use App\Models\ContentGeneration;
 use App\Models\ContentPlan;
 use App\Models\Website;
-use App\Services\AmpContentRunner;
 use App\Services\ContentSchedule;
 use App\Services\CopilotAgentClient;
 use App\Services\GithubAppClient;
@@ -110,21 +108,14 @@ class ContentPlanController extends Controller
             if ($plan->generations()->whereKeyNot($generation->id)->whereIn('status', [ContentGeneration::STATUS_PENDING, ContentGeneration::STATUS_RUNNING])->exists()) {
                 return 'Another content run is queued or running. Wait for it to finish before retrying.';
             }
-            if ((! $generation->usesAmp() && ! $generation->requester?->githubAuthorization) || ! $website->isManageableBy($generation->requester)) {
+            if ($generation->usesAmp()) {
+                return 'The Amp content engine has been retired.';
+            }
+            if (! $generation->requester?->githubAuthorization || ! $website->isManageableBy($generation->requester)) {
                 return 'Reconnect GitHub for the original automation user before retrying this run.';
             }
             if (! $website->repository || $website->repository->id !== $generation->website_repository_id) {
                 return 'The connected repository has changed. This run cannot be retried against a different repository.';
-            }
-
-            if ($generation->usesAmp() && $generation->head_branch) {
-                if (! AmpContentRunner::available()) {
-                    return 'Amp content execution is not enabled on this server. Copilot is not used as a fallback.';
-                }
-                $generation->update(['status' => ContentGeneration::STATUS_RUNNING, 'completed_at' => null, 'error' => null]);
-                RunAmpContentGeneration::dispatch($generation)->afterCommit();
-
-                return null;
             }
 
             if ($generation->copilot_task_id) {
@@ -208,8 +199,8 @@ class ContentPlanController extends Controller
             $errors['enabled'] = 'Connect a GitHub repository first.';
         }
         $usesAmp = $website->contentPlan?->content_engine === ContentPlan::ENGINE_AMP;
-        if ($usesAmp && ! AmpContentRunner::available()) {
-            $errors['enabled'] = 'Amp is selected for this website but is not enabled on this server.';
+        if ($usesAmp) {
+            $errors['enabled'] = 'The Amp content engine has been retired. Select GitHub Copilot or Manual.';
         } elseif (! $usesAmp && ! $request->user()?->githubAuthorization) {
             $errors['enabled'] = 'Authorize the GitHub automation first.';
         }

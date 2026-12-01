@@ -294,7 +294,6 @@ it('shows a held no-work reason and its replacement attempt in the existing cont
 });
 
 it('does not continue Copilot when the selected website engine has changed', function (): void {
-    config(['amp_content.enabled' => true, 'amp_content.api_key' => 'test-key']);
     $this->plan->update(['content_engine' => 'amp']);
     app(ContentNoWorkRecovery::class)->recover($this->generation, 'No change', noWorkEvidence());
     Queue::assertNotPushed(StartContentGeneration::class);

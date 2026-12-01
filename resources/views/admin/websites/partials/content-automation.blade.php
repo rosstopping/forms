@@ -33,15 +33,13 @@
         </div>
 
         @if (Auth::user()?->isAdmin())
-            @php($ampAvailable = \App\Services\AmpContentRunner::available())
             <div class="ui-well p-4 sm:p-5">
                 <label for="content-engine" class="ui-label block">Content engine</label>
                 <select id="content-engine" name="content_engine" class="ui-input mt-2 w-full" @if ($errors->has('content_engine')) aria-invalid="true" @endif>
                     <option value="manual" @selected(old('content_engine', $contentPlan?->content_engine) === 'manual')>Manual — copy prompts into Codex</option>
                     <option value="copilot" @selected(old('content_engine', $contentPlan?->content_engine ?? 'copilot') === 'copilot')>GitHub Copilot</option>
-                    <option value="amp" @selected(old('content_engine', $contentPlan?->content_engine) === 'amp') @disabled(! $ampAvailable && ($contentPlan?->content_engine ?? 'copilot') !== 'amp')>Amp{{ $ampAvailable ? '' : ' (not enabled on this server)' }}</option>
                 </select>
-                <p class="mt-2 text-sm text-slate-500">Manual turns off automated execution. Your selected days and time are used for reminders in My content queue, where you approve work, copy prompts and mark tasks done. Applies to new runs; runs already started keep their engine. Amp works on this repository’s Amp project and opens a draft pull request for review in GitHub. A failed run never switches engine.</p>
+                <p class="mt-2 text-sm text-slate-500">Manual turns off automated execution. Your selected days and time are used for reminders in My content queue, where you approve work, copy prompts and mark tasks done. New runs use the selected engine.</p>
                 <input type="hidden" name="manual_reminders_enabled" value="0">
                 <label for="manual-reminders-enabled" class="ui-label mt-4 flex items-center gap-3">
                     <input id="manual-reminders-enabled" type="checkbox" name="manual_reminders_enabled" value="1" @checked(old('manual_reminders_enabled', $contentPlan?->manual_reminders_enabled ?? true))>
