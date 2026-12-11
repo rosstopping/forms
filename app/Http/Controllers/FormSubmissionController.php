@@ -261,7 +261,7 @@ class FormSubmissionController extends Controller
                 $replyToEmail,
                 $this->formSettingsResolver->resolveAutoresponderSubject($form, $submission),
                 $this->formSettingsResolver->resolveAutoresponderBody($form, $submission),
-                config('forms.autoresponder_from_address'),
+                $this->formSettingsResolver->resolveAutoresponderFromAddress($form),
                 $website->autoresponder_from_name ?: config('mail.from.name'),
                 $this->formSettingsResolver->resolveAutoresponderReplyTo($form),
             )->delay(now()->addMinutes($this->formSettingsResolver->resolveAutoresponderDelayMinutes($form)));
