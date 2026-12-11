@@ -75,14 +75,17 @@ test('form reply-to overrides the website and clearing it restores inheritance',
     expect(app(FormSettingsResolver::class)->resolveAutoresponderReplyTo($this->form->fresh()))->toBe('team@example.com');
 });
 
-test('delayed acknowledgements snapshot reply-to and keep the fixed sender', function () {
+test('delayed acknowledgements use the verified sender only for the configured form and snapshot reply-to', function (bool $listed) {
+    $listedForm = $listed ? $this->form : Form::factory()->for($this->website)->create();
+    config(['forms.verified_autoresponder_senders' => [$listedForm->id => 'applications@foundation.example']]);
     $this->website->update(['autoresponder_enabled' => true, 'autoresponder_delay_minutes' => 15]);
     $this->website->domains()->create(['domain' => 'reply.example', 'is_primary' => true]);
     $this->form->update(['name' => 'Contact form', 'slug' => 'contact-form', 'email_enabled_override' => false, 'autoresponder_enabled_override' => null, 'autoresponder_reply_to_email_override' => 'sales@example.com']);
     $this->withHeader('Origin', 'https://reply.example')->post('/submit', ['_form_name' => 'Contact form', 'name' => 'Ada', 'email' => 'ada@example.com', 'message' => 'Please call me about a project.'])->assertRedirect();
     $this->form->update(['autoresponder_reply_to_email_override' => 'changed@example.com']);
-    Queue::assertPushed(SendFormSubmissionAcknowledgement::class, fn ($job) => $job->replyToEmail === 'sales@example.com' && $job->fromEmail === config('forms.autoresponder_from_address'));
-});
+    $expectedSender = $listed ? 'applications@foundation.example' : config('forms.autoresponder_from_address');
+    Queue::assertPushed(SendFormSubmissionAcknowledgement::class, fn ($job) => $job->replyToEmail === 'sales@example.com' && $job->fromEmail === $expectedSender);
+})->with([true, false]);
 
 test('normal mail delivery includes the saved reply-to with Postmark disabled', function () {
     config(['services.postmark.delivery_enabled' => false]);

@@ -21,6 +21,11 @@ class FormSettingsResolver
         return $form->autoresponder_enabled_override ?? $form->website->autoresponder_enabled;
     }
 
+    public function resolveAutoresponderFromAddress(Form $form): string
+    {
+        return config('forms.verified_autoresponder_senders.'.$form->getKey()) ?? config('forms.autoresponder_from_address');
+    }
+
     public function resolveAutoresponderReplyTo(Form $form): ?string
     {
         return $form->autoresponder_reply_to_email_override ?: $form->website->autoresponder_reply_to_email;

@@ -10,3 +10,6 @@ Forms show essential notification controls first; installation instructions, web
 
 ## Essential includes automatic customer acknowledgements
 This supersedes the Growth/Complete-only automatic-reply entitlement. Active Essential, Growth and Complete subscriptions include autoresponders; preserve owner-based active membership checks and admin support access. Do not enable replies automatically or replay old submissions. Existing sender, delay, spam and delivery-limit rules remain unchanged.
+
+## Scope verified acknowledgement senders to individual forms
+Use the platform sender by default. Operators can assign an address to one internal form ID after verifying it with the mail provider. Only the server configuration can set this exception. Keep the separately configured reply-to address.

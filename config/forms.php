@@ -6,6 +6,8 @@ return [
     'from_address' => env('FORMS_FROM_ADDRESS', 'hello@example.com'),
     'from_name' => env('FORMS_FROM_NAME', 'Central Forms'),
     'autoresponder_from_address' => env('FORMS_AUTORESPONDER_FROM_ADDRESS', 'mail@digizu.co.uk'),
+    // Operator-verified sender addresses, keyed by the internal form ID.
+    'verified_autoresponder_senders' => json_decode(env('FORMS_VERIFIED_AUTORESPONDER_SENDERS', '{}'), true, flags: JSON_THROW_ON_ERROR),
     'auto_register_websites' => filter_var(env('FORMS_AUTO_REGISTER_WEBSITES', true), FILTER_VALIDATE_BOOL),
     'auto_register_forms' => filter_var(env('FORMS_AUTO_REGISTER_FORMS', true), FILTER_VALIDATE_BOOL),
     'pixel_ui_enabled' => filter_var(env('FORMS_PIXEL_UI_ENABLED', true), FILTER_VALIDATE_BOOL),
