@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\TikTokAdsConnection;
 use App\Models\Website;
 use Illuminate\Http\Request;
 
@@ -20,6 +21,7 @@ class WebsiteNavigation
         'pixel',
         'business-profile',
         'google-ads',
+        'tiktok-ads',
         'forms',
         'leads',
         'settings',
@@ -38,6 +40,10 @@ class WebsiteNavigation
 
         if ($request->routeIs('admin.website-growth-plans.*')) {
             return 'plan';
+        }
+
+        if ($request->routeIs('admin.reporting.tiktok.*')) {
+            return 'tiktok-ads';
         }
 
         if ($request->routeIs('admin.google-ads.*')) {
@@ -75,6 +81,10 @@ class WebsiteNavigation
 
         if ($section === 'leads') {
             return route('admin.form-submissions.index');
+        }
+
+        if ($section === 'tiktok-ads') {
+            return route(TikTokAdsConnection::visible(auth()->user(), $website) ? 'admin.reporting.tiktok.index' : 'admin.reporting.site', $website);
         }
 
         if ($section === 'google-ads') {

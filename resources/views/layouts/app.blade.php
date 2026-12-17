@@ -76,6 +76,9 @@
                                 <a href="{{ \App\Support\WebsiteNavigation::routeFor($currentWebsite, 'business-profile') }}" @class(['flex rounded-lg px-3 py-2 text-sm font-medium', 'bg-white/10 text-white' => $isWebsiteWorkspace && $currentWebsiteSection === 'business-profile', 'text-slate-400 hover:bg-white/5 hover:text-white' => ! ($isWebsiteWorkspace && $currentWebsiteSection === 'business-profile')])>Business Profile</a>
                                 @if ($currentWebsite->isManageableBy(Auth::user()) && (Auth::user()->isAdmin() || $currentWebsite->owner?->hasMembershipFeature(\App\Support\MembershipPlan::FEATURE_COMPLETE)))
                                     <a href="{{ route('admin.google-ads.index', $currentWebsite) }}" @class(['flex rounded-lg px-3 py-2 text-sm font-medium', 'bg-white/10 text-white' => request()->routeIs('admin.google-ads.*'), 'text-slate-400 hover:bg-white/5 hover:text-white' => ! request()->routeIs('admin.google-ads.*')])>Google Ads</a>
+                                    @if (\App\Models\TikTokAdsConnection::visible(auth()->user(), $currentWebsite))
+                                        <a href="{{ route('admin.reporting.tiktok.index', $currentWebsite) }}" @class(['flex rounded-lg px-3 py-2 text-sm font-medium', 'bg-white/10 text-white' => request()->routeIs('admin.reporting.tiktok.*'), 'text-slate-400 hover:bg-white/5 hover:text-white' => ! request()->routeIs('admin.reporting.tiktok.*')])>TikTok Ads</a>
+                                    @endif
                                 @endif
                                 <a href="{{ \App\Support\WebsiteNavigation::routeFor($currentWebsite, 'settings') }}" @class(['flex rounded-lg px-3 py-2 text-sm font-medium', 'bg-white/10 text-white' => $isWebsiteWorkspace && $currentWebsiteSection === 'settings', 'text-slate-400 hover:bg-white/5 hover:text-white' => ! ($isWebsiteWorkspace && $currentWebsiteSection === 'settings')])>Settings</a>
                             </div>
@@ -211,6 +214,9 @@
                                 <a href="{{ \App\Support\WebsiteNavigation::routeFor($currentWebsite, 'business-profile') }}" class="flex rounded-lg px-3 py-3 text-base font-medium text-slate-200 hover:bg-white/5">Business Profile</a>
                                 @if ($currentWebsite->isManageableBy(Auth::user()) && (Auth::user()->isAdmin() || $currentWebsite->owner?->hasMembershipFeature(\App\Support\MembershipPlan::FEATURE_COMPLETE)))
                                     <a href="{{ route('admin.google-ads.index', $currentWebsite) }}" class="flex rounded-lg px-3 py-3 text-base font-medium text-slate-200 hover:bg-white/5">Google Ads</a>
+                                    @if (\App\Models\TikTokAdsConnection::visible(auth()->user(), $currentWebsite))
+                                        <a href="{{ route('admin.reporting.tiktok.index', $currentWebsite) }}" class="flex rounded-lg px-3 py-3 text-base font-medium text-slate-200 hover:bg-white/5">TikTok Ads</a>
+                                    @endif
                                 @endif
                                 <a href="{{ \App\Support\WebsiteNavigation::routeFor($currentWebsite, 'settings') }}" class="flex rounded-lg px-3 py-3 text-base font-medium text-slate-200 hover:bg-white/5">Settings</a>
                                 </div>

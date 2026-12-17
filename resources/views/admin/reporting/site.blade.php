@@ -5,6 +5,9 @@
     <nav aria-label="Website reports" class="flex flex-wrap gap-4 font-medium text-teal-800">
         <a href="{{ route('admin.reporting.weekly', $website) }}" class="underline underline-offset-4">Weekly reports</a>
         <a href="{{ route('admin.search-overview', $website) }}" class="underline underline-offset-4">Search performance</a>
+        @if (\App\Models\TikTokAdsConnection::visible(auth()->user(), $website))
+            <a href="{{ route('admin.reporting.tiktok.index', $website) }}" class="underline underline-offset-4">TikTok Ads</a>
+        @endif
     </nav>
 </header>
 <section aria-labelledby="traffic-title">

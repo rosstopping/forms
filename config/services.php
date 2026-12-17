@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'tiktok_ads' => [
+        'operator_id' => env('TIKTOK_ADS_OPERATOR_ID'),
+        'app_id' => env('TIKTOK_ADS_APP_ID'),
+        'secret' => env('TIKTOK_ADS_SECRET'),
+        'report_scope_id' => env('TIKTOK_ADS_REPORT_SCOPE_ID'),
+        'sites' => json_decode((string) env('TIKTOK_ADS_SITES', '{}'), true) ?: [],
+    ],
 
     /*
     |--------------------------------------------------------------------------

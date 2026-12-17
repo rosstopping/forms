@@ -68,6 +68,7 @@ use App\Http\Controllers\Admin\SeoProspectSearchController;
 use App\Http\Controllers\Admin\SeoSnapshotSettingsController;
 use App\Http\Controllers\Admin\SeoTargetKeywordController;
 use App\Http\Controllers\Admin\SeoWinController;
+use App\Http\Controllers\Admin\TikTokAdsController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\UserImpersonationController;
 use App\Http\Controllers\Admin\UserOnboardingCallController;
@@ -281,6 +282,14 @@ Route::middleware(['web', 'signed', 'throttle:20,1'])->group(function () {
 });
 
 Route::middleware(['web', 'auth', RestrictCustomerWorkspace::class, RestrictAssignedAdmin::class, StaffReportingWorkspace::class, ResolveCurrentWebsite::class])->prefix('admin')->name('admin.')->group(function () {
+    Route::middleware([EnsureAdmin::class, 'membership:complete', 'throttle:20,1'])->controller(TikTokAdsController::class)->name('reporting.tiktok.')->group(function (): void {
+        Route::get('websites/{website}/reports/tiktok', 'index')->name('index');
+        Route::post('websites/{website}/reports/tiktok/connect', 'connect')->name('connect');
+        Route::get('tiktok-ads/callback', 'callback')->name('callback');
+        Route::post('websites/{website}/reports/tiktok/preview', 'preview')->name('preview');
+        Route::delete('websites/{website}/reports/tiktok', 'disconnect')->name('disconnect');
+    });
+
     Route::middleware(EnsureAdmin::class)->controller(ReportingController::class)->group(function (): void {
         Route::get('reports', 'index')->name('reporting.index');
         Route::get('websites/{website}/reports', 'site')->name('reporting.site');

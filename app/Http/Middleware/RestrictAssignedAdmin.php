@@ -32,7 +32,7 @@ class RestrictAssignedAdmin
             abort_unless($request->routeIs('admin.dashboard', 'admin.overview', 'admin.reporting.index', 'admin.content-queue.index', 'admin.websites.index', 'admin.current-website.update',
                 'admin.profile.*', 'admin.billing.index', 'admin.billing.portal', 'admin.forms.index',
                 'admin.form-submissions.index', 'admin.form-submissions.create', 'admin.form-submissions.store', 'admin.form-submissions.bulk',
-                'admin.search-console.callback', 'admin.github.callback', 'admin.google-ads.callback', 'admin.business-profile.callback'), 403);
+                'admin.search-console.callback', 'admin.github.callback', 'admin.google-ads.callback', 'admin.reporting.tiktok.callback', 'admin.business-profile.callback'), 403);
         }
 
         return $next($request);

@@ -5,6 +5,7 @@ use App\Http\Controllers\AgentWebsiteController;
 use App\Http\Controllers\AgentWorkController;
 use App\Http\Controllers\PixelHeartbeatController;
 use App\Http\Controllers\PixelPayloadController;
+use App\Http\Controllers\TikTokReportController;
 use App\Http\Controllers\WordPressConnectionController;
 use App\Http\Controllers\WordPressCurrentReleaseController;
 use App\Http\Controllers\WordPressDisconnectController;
@@ -15,6 +16,9 @@ use App\Http\Middleware\AllowPixelCors;
 use App\Http\Middleware\AuthenticateSitewellAgent;
 use App\Services\AgentSeoEvidence;
 use Illuminate\Support\Facades\Route;
+
+Route::get('reporting/v1/websites/{website}/tiktok', TikTokReportController::class)
+    ->whereNumber('website')->middleware('throttle:30,1')->name('reporting.tiktok.read');
 
 Route::get('pixel/{siteKey}', PixelPayloadController::class)
     ->middleware([AllowPixelCors::class, 'throttle:120,1'])
