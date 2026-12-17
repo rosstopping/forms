@@ -49,7 +49,7 @@ class TikTokAdsConnection extends Model
             && in_array($account['currency'] ?? null, ['GBP', 'EUR', 'USD'], true)
             && in_array($account['timezone'] ?? null, timezone_identifiers_list(), true)
             && preg_match('/^[1-9][0-9]*$/D', (string) $config['app_id'])
-            && preg_match('/^[1-9][0-9]*$/D', (string) $config['report_scope_id'])
+            && ($config['report_scope_id'] === 'inspect' || preg_match('/^[1-9][0-9]*$/D', (string) $config['report_scope_id']))
             && filled($config['secret']), 403);
         $account['binding'] = hash('sha256', json_encode([$site->id, $user->id, $domain, $id, $account['currency'], $account['timezone'], $config['app_id'], $config['report_scope_id']], JSON_THROW_ON_ERROR));
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\TikTokAdsConnection;
 use App\Models\Website;
 use App\Services\TikTokAdsClient;
+use App\Services\TikTokScopeReview;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -81,6 +82,8 @@ class TikTokAdsController extends Controller
             $token = $client->exchange($code, $account['advertiser_id']);
             TikTokAdsConnection::query()->create(['website_id' => $website->id, 'connected_by' => $request->user()->id,
                 'binding' => $account['binding'], 'advertiser_id' => $account['advertiser_id'], 'access_token' => $token]);
+        } catch (TikTokScopeReview $review) {
+            return $redirect->with('tiktok_scope_'.$account['binding'], $review->getMessage());
         } catch (Throwable) {
             return $redirect->withErrors(['tiktok' => 'Could not verify a reporting-only grant for this advertiser. Check the app permissions and account.']);
         }

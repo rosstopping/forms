@@ -52,8 +52,16 @@ final class TikTokAdsClient
         $data = $response->json('data');
         $token = $data['access_token'] ?? null;
         $this->check($response->ok() && $response->json('code') === 0 && ($data['advertiser_ids'] ?? null) === [$advertiser]
-            && ($data['scope'] ?? null) === [(int) config('services.tiktok_ads.report_scope_id')]
             && is_string($token) && preg_match('/\A[!-~]+\z/', $token), 'Unexpected TikTok grant.');
+        $expected = config('services.tiktok_ads.report_scope_id');
+        $scopes = $data['scope'] ?? null;
+        if ($expected === 'inspect') {
+            // The portal displays permission names. Only report the corresponding numeric IDs to the operator.
+            $this->check(is_array($scopes) && array_is_list($scopes) && count($scopes) > 0 && count($scopes) <= 24
+                && ! array_filter($scopes, fn ($scope) => ! is_int($scope) || $scope <= 0), 'Invalid scope response.');
+            throw new TikTokScopeReview(implode(', ', $scopes));
+        }
+        $this->check((int) $expected > 0 && $scopes === [(int) $expected], 'Unexpected TikTok grant.');
 
         return $token;
     }

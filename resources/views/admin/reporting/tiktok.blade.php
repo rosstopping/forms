@@ -28,7 +28,15 @@
     <form method="post" action="{{ route('admin.reporting.tiktok.connect', $website) }}" class="space-y-4">
         @csrf
         <p>Confirm the advertiser ID in TikTok Ads Manager. Authorise only this account and consolidated reporting. Sitewell can read spend and destination clicks.</p>
-        <button type="submit" class="ui-button ui-button-primary">Connect TikTok Ads</button>
+        @if (config('services.tiktok_ads.report_scope_id') === 'inspect')
+            @if ($scopeIds = session('tiktok_scope_'.$account['binding']))
+                <p role="status">Scope IDs for this advertiser are {{ $scopeIds }}. No token saved. Verify the reporting permission before connecting.</p>
+            @endif
+            <p>Check the permission IDs for this advertiser. Sitewell discards the token and leaves reporting disconnected.</p>
+            <button type="submit" class="ui-button ui-button-primary">Check reporting access</button>
+        @else
+            <button type="submit" class="ui-button ui-button-primary">Connect TikTok Ads</button>
+        @endif
     </form>
 @elseif ($connection)
     <section class="space-y-3">

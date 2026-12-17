@@ -206,3 +206,26 @@ test('setup mode shows only the official callback to the assigned operator and d
     $this->get($this->url)->assertForbidden();
     Http::assertNothingSent();
 });
+
+test('scope inspection reports only numeric IDs for the expected advertiser and never connects', function () {
+    config(['services.tiktok_ads.report_scope_id' => 'inspect']);
+    $this->actingAs($this->staff)->get($this->url)->assertOk()->assertSee('Check reporting access');
+    $sequence = Http::fakeSequence();
+    foreach ([['scope' => [42]], ['scope' => [42, 73]], ['scope' => ['synthetic-grant']], ['advertiser_ids' => ['222']]] as $i => $change) {
+        $sequence->push(['code' => 0, 'data' => $change + $this->grant['data']]);
+        $callback = ($this->callback)();
+        $response = $this->get($callback)->assertRedirect($this->url);
+        if ($i >= 2) {
+            $response->assertSessionHasErrors('tiktok');
+        }
+        $page = $this->get($this->url)->assertDontSee('synthetic-grant')->assertDontSee('synthetic-code');
+        if ($i < 2) {
+            $page->assertSee('Scope IDs for this advertiser are '.implode(', ', $change['scope']).'. No token saved.');
+        } else {
+            $page->assertDontSee('Scope IDs for');
+        }
+        expect(TikTokAdsConnection::count())->toBe(0);
+        $this->get($callback)->assertForbidden();
+    }
+    $this->withToken($this->key)->getJson($this->api)->assertNotFound();
+});
