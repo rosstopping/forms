@@ -133,6 +133,7 @@ test('pagination preserves ids and zero while rejecting partial retries', functi
 
         return $request->method() === 'GET' && str_starts_with($request->url(), TikTokAdsClient::ENDPOINT.'?') && $request->hasHeader('Access-Token', 'synthetic-grant')
             && $query['page'] === '2' && json_decode($query['advertiser_ids'], true) === [$this->account['advertiser_id']]
+            && json_decode($query['filtering'], true) === [['field_name' => 'campaign_status', 'filter_type' => 'IN', 'filter_values' => ['STATUS_ALL']]]
             && json_decode($query['dimensions'], true) === ['campaign_id', 'stat_time_day'] && ! str_contains($query['metrics'], 'engagements');
     });
 });
@@ -228,4 +229,21 @@ test('scope inspection reports only numeric IDs for the expected advertiser and 
         $this->get($callback)->assertForbidden();
     }
     $this->withToken($this->key)->getJson($this->api)->assertNotFound();
+});
+
+test('fixed GMT aligns with London only when every reporting boundary matches', function () {
+    $connection = ($this->connection)();
+    $this->actingAs($this->staff);
+    $gmt = tiktokRow(1, ['timezone' => 'Etc/GMT']);
+    $sequence = Http::fakeSequence()->push(tiktokPage([$gmt]))->push(tiktokPage([$gmt, tiktokRow(2)]));
+    $this->post($this->url.'/preview', $this->dates)->assertSessionHasNoErrors();
+    $saved = $connection->fresh()->snapshot;
+    expect($saved['timezone'])->toBe('Europe/London');
+    $this->post($this->url.'/preview', $this->dates)->assertSessionHasErrors('tiktok');
+    foreach (['2026-03-29', '2026-08-01', '2026-10-25'] as $date) {
+        $gmt['dimensions']['stat_time_day'] = $date;
+        $sequence->push(tiktokPage([$gmt]));
+        $this->post($this->url.'/preview', ['from' => $date])->assertSessionHasErrors('tiktok');
+    }
+    expect($connection->fresh()->snapshot)->toBe($saved);
 });

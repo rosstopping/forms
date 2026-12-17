@@ -78,6 +78,13 @@ final class TikTokAdsClient
             && $start && $end && $start->toDateString() === $from && $end->toDateString() === $to
             && $start <= $end && $end < $start->addDays(30) && $end < CarbonImmutable::today($zone)
             && ($from === $to || ($binding['range_verified'] ?? false) === true), 'Check closed dates and first-day reconciliation.');
+        // The API can report fixed GMT for a London account. Compare every midnight,
+        // including the exclusive end. Never treat a summer or transition day as GMT.
+        $allowGmt = $zone === 'Europe/London';
+        for ($day = $start; $allowGmt && $day <= $end->addDay(); $day = $day->addDay()) {
+            $allowGmt = $day->getOffset() === 0;
+        }
+        $reportedZone = null;
         $rows = [];
         $total = null;
         for ($page = 1; ; $page++) {
@@ -90,7 +97,7 @@ final class TikTokAdsClient
                     'dimensions' => json_encode(['campaign_id', 'stat_time_day'], JSON_THROW_ON_ERROR),
                     'metrics' => json_encode(['advertiser_id', 'timezone', 'currency', 'campaign_name', 'spend', 'clicks'], JSON_THROW_ON_ERROR),
                     // Retain spend on deleted campaigns in historical comparisons.
-                    'filtering' => json_encode([['field_name' => 'campaign_status', 'filter_type' => 'IN', 'filter_value' => '["STATUS_ALL"]']], JSON_THROW_ON_ERROR),
+                    'filtering' => json_encode([['field_name' => 'campaign_status', 'filter_type' => 'IN', 'filter_values' => ['STATUS_ALL']]], JSON_THROW_ON_ERROR),
                     'start_date' => $from, 'end_date' => $to, 'query_in_utc0' => 'false',
                     'page' => $page, 'page_size' => self::PAGE_SIZE,
                 ]);
@@ -106,12 +113,15 @@ final class TikTokAdsClient
             foreach ($list as $row) {
                 $d = $row['dimensions'] ?? [];
                 $m = $row['metrics'] ?? [];
+                $reportedZone ??= $m['timezone'] ?? null;
+                $this->check(($m['timezone'] ?? null) === $reportedZone
+                    && ($reportedZone === $zone || ($allowGmt && $reportedZone === 'Etc/GMT')), 'Incompatible reporting day boundaries.');
                 $id = $d['campaign_id'] ?? null;
                 $date = $d['stat_time_day'] ?? null;
                 $name = $m['campaign_name'] ?? null;
                 $this->check($this->id($id) && is_string($date) && $date >= $from && $date <= $to
                     && preg_match('/\A\d{4}-\d\d-\d\d\z/', $date) && checkdate((int) substr($date, 5, 2), (int) substr($date, 8), (int) substr($date, 0, 4))
-                    && ($m['advertiser_id'] ?? null) === $account && ($m['currency'] ?? null) === $currency && ($m['timezone'] ?? null) === $zone
+                    && ($m['advertiser_id'] ?? null) === $account && ($m['currency'] ?? null) === $currency
                     && is_string($name) && trim($name) !== '' && mb_strlen($name) <= 512 && ! isset($rows["$date/$id"]),
                     'Unexpected advertiser, dimension, currency, time zone or duplicate campaign day.');
                 $clicks = $this->number($m['clicks'] ?? null);
