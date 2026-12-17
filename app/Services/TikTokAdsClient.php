@@ -139,4 +139,38 @@ final class TikTokAdsClient
         return ['website_id' => $connection->website_id, 'domain' => $binding['domain'], 'advertiser_id' => $account, 'timezone' => $zone, 'currency' => $currency,
             'from' => $from, 'to' => $to, 'rows' => array_values($rows)];
     }
+
+    public function dailyDestinationReport(TikTokAdsConnection $connection, array $binding, string $day): array
+    {
+        $report = $this->fetch($connection, $binding, $day, $day);
+        $rows = $report['rows'];
+        $cost = array_sum(array_column($rows, 'minor'));
+        $clicks = array_sum(array_column($rows, 'clicks'));
+        // Check the unfiltered advertiser total independently before releasing a campaign roll-up.
+        $response = Http::acceptJson()->withoutRedirecting()->connectTimeout(5)->timeout(15)
+            ->withHeaders(['Access-Token' => $connection->access_token])->get(self::ENDPOINT, [
+                'advertiser_ids' => json_encode([$connection->advertiser_id], JSON_THROW_ON_ERROR),
+                'dimensions' => '["advertiser_id","stat_time_day"]',
+                'metrics' => '["timezone","currency","spend","clicks"]',
+                'start_date' => $day, 'end_date' => $day, 'query_in_utc0' => 'false',
+                'page' => 1, 'page_size' => self::PAGE_SIZE,
+            ]);
+        $info = $response->json('data.page_info');
+        $list = $response->json('data.list');
+        $this->check($response->ok() && $response->json('code') === 0 && ($info['page'] ?? null) === 1
+            && ($info['total_number'] ?? null) === 1 && ($info['total_page'] ?? null) === 1
+            && is_array($list) && array_keys($list) === [0], 'Incomplete account control.');
+        $dimensions = $list[0]['dimensions'] ?? [];
+        $metrics = $list[0]['metrics'] ?? [];
+        $zone = $metrics['timezone'] ?? null;
+        $midnight = CarbonImmutable::parse($day, $binding['timezone']);
+        $aligned = $zone === $binding['timezone'] || ($zone === 'Etc/GMT' && $binding['timezone'] === 'Europe/London'
+            && $midnight->getOffset() === 0 && $midnight->addDay()->getOffset() === 0);
+        $this->check(($dimensions['advertiser_id'] ?? null) === $binding['advertiser_id']
+            && ($dimensions['stat_time_day'] ?? null) === $day && $aligned && ($metrics['currency'] ?? null) === $binding['currency']
+            && $cost === $this->minor($metrics['spend'] ?? null) && $clicks === $this->number($metrics['clicks'] ?? null),
+            'Account control mismatch.');
+
+        return ['cost_micros' => $cost * 10000, 'clicks' => $clicks, 'metric' => 'platform_destination'];
+    }
 }

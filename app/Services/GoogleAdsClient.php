@@ -524,4 +524,61 @@ class GoogleAdsClient
             throw new RuntimeException('Google Ads customer IDs must contain 10 digits.');
         }
     }
+
+    public function dailyWebsiteReport(GoogleAdsConnection $connection, array $binding, string $day): array
+    {
+        $account = $binding['daily_google_customer'];
+        throw_unless($connection->customer_id === $account && preg_match('/^\d{4}-\d\d-\d\d$/D', $day), RuntimeException::class);
+        $host = strtolower($binding['domain']);
+        $hosts = [$host, 'www.'.$host];
+        $totals = $campaigns = $landing = [];
+        $website = 0;
+        foreach (['customer', 'campaign', 'landing_page_view'] as $resource) {
+            $fields = match ($resource) {
+                'customer' => 'metrics.cost_micros',
+                'campaign' => 'campaign.id, metrics.cost_micros',
+                'landing_page_view' => 'campaign.id, landing_page_view.unexpanded_final_url',
+            };
+            $query = "SELECT customer.id, customer.currency_code, customer.time_zone, $fields, segments.date, metrics.clicks FROM $resource WHERE segments.date = '$day'";
+            $rows = $this->searchRows($connection, $query);
+            foreach ($rows as $row) {
+                $customer = $row['customer'] ?? [];
+                $metrics = $row['metrics'] ?? [];
+                throw_unless(($customer['id'] ?? null) === $account && ($customer['currencyCode'] ?? null) === $binding['currency']
+                    && ($customer['timeZone'] ?? null) === $binding['timezone'] && ($row['segments']['date'] ?? null) === $day, RuntimeException::class);
+                $clicks = $this->dailyInteger($metrics['clicks'] ?? null);
+                if ($resource === 'customer') {
+                    throw_if($totals, RuntimeException::class);
+                    $totals = [$this->dailyInteger($metrics['costMicros'] ?? null), $clicks];
+
+                    continue;
+                }
+                $id = $row['campaign']['id'] ?? null;
+                throw_unless(is_string($id) && ctype_digit($id), RuntimeException::class);
+                if ($resource === 'campaign') {
+                    throw_if(isset($campaigns[$id]), RuntimeException::class);
+                    $campaigns[$id] = [$this->dailyInteger($metrics['costMicros'] ?? null), $clicks];
+
+                    continue;
+                }
+                $url = parse_url($row['landingPageView']['unexpandedFinalUrl'] ?? '');
+                $landing[$id] = ($landing[$id] ?? 0) + $clicks;
+                throw_if($landing[$id] > ($campaigns[$id][1] ?? 0), RuntimeException::class);
+                if (($url['scheme'] ?? null) === 'https' && in_array(strtolower($url['host'] ?? ''), $hosts, true)
+                    && ! isset($url['user']) && ! isset($url['port'])) {
+                    $website += $clicks;
+                }
+            }
+        }
+        throw_unless($campaigns && $totals === [array_sum(array_column($campaigns, 0)), array_sum(array_column($campaigns, 1))], RuntimeException::class);
+
+        return ['cost_micros' => $totals[0], 'clicks' => array_sum($landing) > 0 || $totals[1] === 0 ? $website : null, 'metric' => 'verified_website'];
+    }
+
+    private function dailyInteger(mixed $value): int
+    {
+        throw_unless(is_string($value) && preg_match('/^\d{1,15}$/D', $value), RuntimeException::class);
+
+        return (int) $value;
+    }
 }

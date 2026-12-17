@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\GoogleAdsConnection;
 use App\Models\TikTokAdsConnection;
 use App\Models\User;
 use App\Models\Website;
@@ -246,4 +247,51 @@ test('fixed GMT aligns with London only when every reporting boundary matches', 
         $this->post($this->url.'/preview', ['from' => $date])->assertSessionHasErrors('tiktok');
     }
     expect($connection->fresh()->snapshot)->toBe($saved);
+});
+
+test('daily controls require explicit activation, site key and one recent closed date', function () {
+    $url = str_replace('/tiktok?', '/daily/tiktok?', $this->api);
+    $this->getJson($url)->assertForbidden();
+    $this->withToken($this->key)->getJson($url)->assertForbidden();
+    config(['services.tiktok_ads.sites.'.$this->site->id => $this->account + ['range_verified' => true, 'daily_enabled' => true]]);
+    $this->getJson(str_replace('/websites/'.$this->site->id.'/', '/websites/0/', $url))->assertForbidden();
+    $this->getJson(str_replace('2026-12-16', '2026-12-17', $url))->assertUnprocessable();
+    $this->getJson(str_replace('2026-12-16', '2026-12-01', $url))->assertUnprocessable();
+    $this->getJson($url.'&customer=123')->assertUnprocessable();
+    $this->getJson(str_replace('/daily/tiktok', '/daily/google', $url))->assertForbidden();
+    Http::assertNothingSent();
+    ($this->connection)();
+    $control = tiktokRow();
+    $control['dimensions']['advertiser_id'] = $this->account['advertiser_id'];
+    $bad = $control;
+    $bad['metrics']['clicks'] = '5';
+    Http::fakeSequence()->push(tiktokPage([tiktokRow()]))->push(tiktokPage([$control]))->push(tiktokPage([tiktokRow()]))->push(tiktokPage([$bad]));
+    $this->getJson($url)->assertOk()->assertJsonPath('metric', 'platform_destination')->assertJsonPath('clicks', 4)
+        ->assertJsonPath('cost_micros', 20050000)->assertDontSee('Same name')->assertDontSee('synthetic-grant');
+    $this->getJson($url)->assertStatus(503);
+    expect(TikTokAdsConnection::sole()->snapshot)->toBeNull();
+});
+
+test('daily Google checks the pinned customer and excludes non-website and foreign destinations', function () {
+    $url = str_replace('/tiktok?', '/daily/google?', $this->api);
+    $id = '1234567890';
+    $path = 'services.tiktok_ads.sites.'.$this->site->id;
+    config([$path => $this->account + ['range_verified' => true, 'daily_enabled' => true, 'daily_google_customer' => $id],
+        'services.google_ads.api_url' => 'https://googleads.test/v25']);
+    $this->withToken($this->key)->getJson($url)->assertNotFound();
+    GoogleAdsConnection::factory()->create(['website_id' => $this->site->id, 'customer_id' => $id, 'currency_code' => 'GBP', 'connected_by' => $this->staff->id]);
+    $base = ['customer' => ['id' => $id, 'currencyCode' => 'GBP', 'timeZone' => 'Europe/London'], 'segments' => ['date' => '2026-12-16']];
+    $customer = $base + ['metrics' => ['clicks' => '8', 'costMicros' => '3400000']];
+    $campaign = $customer + ['campaign' => ['id' => '3']];
+    $page = $base + ['campaign' => ['id' => '3'], 'metrics' => ['clicks' => '3']];
+    $rows = [$page + ['landingPageView' => ['unexpandedFinalUrl' => 'https://events.test/?private=sample']], $page + ['landingPageView' => ['unexpandedFinalUrl' => 'https://events.test.invalid']]];
+    $seq = Http::fakeSequence();
+    foreach (['8', '7'] as $value) {
+        $campaign['metrics']['clicks'] = $value;
+        $seq->push([['results' => [$customer]]])->push([['results' => [$campaign]]])->push([['results' => $rows]]);
+    }
+    $this->getJson($url)->assertOk()->assertJsonPath('metric', 'verified_website')->assertJsonPath('clicks', 3)
+        ->assertJsonPath('cost_micros', 3400000)->assertDontSee('private=sample');
+    $this->getJson($url)->assertStatus(503);
+    Http::assertSentCount(6);
 });
