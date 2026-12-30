@@ -310,6 +310,7 @@ it('explains every website connection option and shows the walkthrough video', f
 it('publishes legal pages suitable for connected Google services', function (): void {
     $this->get(route('marketing.privacy'))
         ->assertSuccessful()
+        ->assertSee('DIGIZU LTD is registered in England and Wales under company number 09516524. Our registered office is Unit A, 82 James Carter Road, Mildenhall, IP28 7DE, United Kingdom.')
         ->assertSee('Ongoing website advice and promotional follow-up require the separate optional opt-in')
         ->assertSee('Google Search Console data')
         ->assertSee('Google Business Profile data')
@@ -320,6 +321,7 @@ it('publishes legal pages suitable for connected Google services', function (): 
 
     $this->get(route('marketing.terms'))
         ->assertSuccessful()
+        ->assertSee('DIGIZU LTD is registered in England and Wales under company number 09516524. Our registered office is Unit A, 82 James Carter Road, Mildenhall, IP28 7DE, United Kingdom.')
         ->assertSee('Connected services')
         ->assertSee('Automated and AI-assisted features')
         ->assertSee('href="'.route('marketing.privacy').'"', false);

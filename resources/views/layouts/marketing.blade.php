@@ -78,6 +78,7 @@
                     <a href="{{ route('marketing.terms') }}" class="inline-flex min-h-12 items-center hover:text-ink">Terms of service</a>
                 </nav>
             </div>
+            <p class="mx-auto max-w-7xl px-5 pb-8 text-sm text-ink/65 sm:px-8 lg:px-10">DIGIZU LTD is registered in England and Wales under company number 09516524. Our registered office is Unit A, 82 James Carter Road, Mildenhall, IP28 7DE, United Kingdom.</p>
         </footer>
 
     </div>
